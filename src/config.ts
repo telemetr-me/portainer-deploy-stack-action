@@ -2,6 +2,7 @@ import * as core from '@actions/core'
 import {URL} from 'url'
 import * as yaml from 'js-yaml'
 import * as fs from 'fs'
+import {DEFAULT_WAIT_TIMEOUT_MINUTES} from './wait-for-stack'
 
 export interface PortainerConfig {
   url: URL
@@ -21,6 +22,8 @@ export interface StackConfig {
 export interface Config {
   portainer: PortainerConfig
   stack: StackConfig
+  // Сколько ждать итога выката стека, мс.
+  waitTimeoutMs: number
   teams?: string[]
 }
 
@@ -52,6 +55,20 @@ function parseStackConfig(): StackConfig {
   }
 }
 
+// Параметр wait-timeout-minutes: положительное число минут (можно дробное).
+export function parseWaitTimeoutMs(raw: string): number {
+  const text = raw.trim() === '' ? String(DEFAULT_WAIT_TIMEOUT_MINUTES) : raw
+  const minutes = Number(text)
+
+  if (!isFinite(minutes) || minutes <= 0 || minutes > 24 * 60) {
+    throw new Error(
+      `wait-timeout-minutes: ожидается число минут больше 0 и не больше 1440, получено «${raw}»`
+    )
+  }
+
+  return Math.round(minutes * 60000)
+}
+
 export function parse(): Config {
   const teams = core
     .getInput('teams')
@@ -61,6 +78,7 @@ export function parse(): Config {
   return {
     portainer: parsePortainerConfig(),
     stack: parseStackConfig(),
+    waitTimeoutMs: parseWaitTimeoutMs(core.getInput('wait-timeout-minutes')),
     teams
   }
 }

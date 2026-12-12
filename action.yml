@@ -42,6 +42,18 @@ inputs:
     required: false
     default: 'true'
     
+  wait-timeout-minutes:
+    description: |
+      Сколько минут ждать окончания выката стека. Portainer 2.41 и новее
+      выкатывает стек в фоне и отвечает на запрос сразу, поэтому после
+      обновления или создания стека экшен опрашивает его состояние каждые
+      10 секунд: выкачен — успех, ошибка — падение с текстом от Portainer,
+      не уложились в срок — падение. Со старым Portainer (выкат внутри
+      запроса) ожидание заканчивается сразу. Portainer сам прерывает фоновый
+      выкат через 15 минут. Число минут больше 0, можно дробное.
+    required: false
+    default: '15'
+
   teams:
     description: |
       Name of teams who can access this stack via Poratiner. 

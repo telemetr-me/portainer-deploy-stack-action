@@ -20,6 +20,22 @@ export interface Stack {
   resourceControl: ResourceControl
 }
 
+// Состояния стека в Portainer (поле Status в ответе GET /stacks/{id}).
+export const STACK_STATUS = {
+  active: 1,
+  inactive: 2,
+  deploying: 3,
+  error: 4
+}
+
+export interface StackState {
+  id: number
+  // Числовой Status как есть: в будущем могут появиться новые значения.
+  status: number
+  // Текст ошибки из последней записи DeploymentStatus (есть с Portainer 2.41+).
+  errorMessage?: string
+}
+
 export interface InputStack {
   endpointId: number
   name: string
@@ -88,12 +104,31 @@ export class PortainerClient {
       response => response,
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       async (error: any) => {
-        return Promise.reject(
-          new PortainerError(
-            error.response.status,
-            error.response.data.message,
-            error.response.data.details
+        // Ответа нет вовсе (обрыв, таймаут, закрытый порт): статус 0.
+        if (!error.response) {
+          return Promise.reject(
+            new PortainerError(
+              0,
+              `нет ответа от Portainer: ${error.message}`,
+              ''
+            )
           )
+        }
+
+        // Тело ответа не всегда JSON с полем message (например, страница
+        // ошибки прокси), поэтому читаем его осторожно.
+        const data = error.response.data
+        const message =
+          data && typeof data === 'object' && data.message
+            ? String(data.message)
+            : `HTTP ${error.response.status}`
+        const details =
+          data && typeof data === 'object' && data.details
+            ? String(data.details)
+            : ''
+
+        return Promise.reject(
+          new PortainerError(error.response.status, message, details)
         )
       }
     )
@@ -171,20 +206,72 @@ export class PortainerClient {
       value: v
     }))
 
-    await this.client.put(
-      `/stacks/${patch.id}`,
-      {
-        StackFileContent: patch.stack,
-        Env: env,
-        Prune: patch.prune,
-        PullImage: patch.pull
-      },
-      {
-        params: {
-          endpointId: patch.endpointId
+    try {
+      await this.client.put(
+        `/stacks/${patch.id}`,
+        {
+          StackFileContent: patch.stack,
+          Env: env,
+          Prune: patch.prune,
+          PullImage: patch.pull
+        },
+        {
+          params: {
+            endpointId: patch.endpointId
+          }
+        }
+      )
+    } catch (error) {
+      // Portainer 2.41+ выкатывает стек в фоне и пока выкат идёт отвечает
+      // на повторное обновление кодом 409.
+      if (error instanceof PortainerError && error.status === 409) {
+        throw new PortainerError(
+          409,
+          `Portainer отказал в обновлении стека (409 Conflict): ${error.message}. ` +
+            'Обычно это значит, что предыдущий выкат этого стека ещё идёт ' +
+            '(Status=3): дождитесь его окончания и запустите выкат заново',
+          error.details
+        )
+      }
+
+      throw error
+    }
+  }
+
+  // Текущее состояние стека. Ответ GET /stacks/{id} читаем осторожно: в
+  // Portainer 2.39 поля DeploymentStatus ещё нет.
+  async getStackState(id: number, timeoutMs?: number): Promise<StackState> {
+    const {data} = await this.client.get(`/stacks/${id}`, {
+      timeout: timeoutMs
+    })
+
+    if (!data || typeof data.Status !== 'number') {
+      throw new PortainerError(
+        200,
+        `в ответе Portainer на GET /stacks/${id} нет числового поля Status`,
+        ''
+      )
+    }
+
+    const history: {Status?: number; Message?: string}[] = Array.isArray(
+      data.DeploymentStatus
+    )
+      ? data.DeploymentStatus
+      : []
+
+    // Сначала сообщение последней записи, иначе последнее непустое.
+    const last = history[history.length - 1]
+    let errorMessage = last && last.Message ? String(last.Message) : undefined
+    if (!errorMessage) {
+      for (let i = history.length - 1; i >= 0; i--) {
+        if (history[i].Message) {
+          errorMessage = String(history[i].Message)
+          break
         }
       }
-    )
+    }
+
+    return {id, status: data.Status, errorMessage}
   }
 
   async createStack(input: InputStack): Promise<Stack> {
