@@ -1,11 +1,19 @@
 import * as core from '@actions/core'
 import * as config from './config'
 import {PortainerClient} from './portainer'
+import {waitForStackDeployment} from './wait-for-stack'
+import {wait} from './wait'
 
 async function run(): Promise<void> {
   try {
     const cfg = config.parse()
-    core.debug(`parsed config: ${JSON.stringify(cfg)}`)
+    // Пароль Portainer в журнал не выводим, даже в отладочный.
+    core.debug(
+      `parsed config: ${JSON.stringify({
+        ...cfg,
+        portainer: {...cfg.portainer, password: '***'}
+      })}`
+    )
 
     core.startGroup('Auth')
     const portainer = new PortainerClient(cfg.portainer.url)
@@ -62,6 +70,24 @@ async function run(): Promise<void> {
 
       core.endGroup()
     }
+
+    // С Portainer 2.41 запрос на выкат отвечает сразу, а сам выкат идёт в
+    // фоне: ждём итога, иначе зелёный результат ничего не значит.
+    core.startGroup(`Wait for deployment result (stack id: ${stack.id})`)
+
+    await waitForStackDeployment(
+      portainer,
+      stack.id,
+      {timeoutMs: cfg.waitTimeoutMs, stackName: cfg.stack.name},
+      {
+        sleep: wait,
+        now: () => Date.now(),
+        info: message => core.info(message),
+        warning: message => core.warning(message)
+      }
+    )
+
+    core.endGroup()
 
     core.setOutput('stack-id', stack.id)
 
