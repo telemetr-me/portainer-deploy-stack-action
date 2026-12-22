@@ -409,7 +409,8 @@ class PortainerClient {
                     }
                 }
             }
-            return { id, status: data.Status, errorMessage };
+            const hasError = history.some(item => item.Status === exports.STACK_STATUS.error);
+            return { id, status: data.Status, errorMessage, hasError };
         });
     }
     createStack(input) {
@@ -537,6 +538,16 @@ function waitForStackDeployment(reader, stackId, opts, deps) {
             if (state) {
                 switch (state.status) {
                     case portainer_1.STACK_STATUS.active:
+                        // Раз в минуту Portainer 2.45 переводит стек с ошибкой обратно в 1,
+                        // если его сервисы работают, а работать могут и старые: выкат упал,
+                        // не дойдя до них. Между двумя опросами мы такую ошибку не увидим,
+                        // но в истории выката она остаётся.
+                        if (state.hasError) {
+                            throw new Error(`выкат стека ${name} закончился ошибкой, хотя сейчас стек работает ` +
+                                `(Status=1; возможно, на прежних сервисах): ${state.errorMessage
+                                    ? truncate(state.errorMessage)
+                                    : 'текста ошибки в ответе нет, смотрите журнал Portainer'}`);
+                        }
                         deps.info(`стек ${name} выкачен (Status=1, ожидание ${Math.round((deps.now() - startedAt) / 1000)} с)`);
                         return;
                     case portainer_1.STACK_STATUS.error:
@@ -566,8 +577,8 @@ function waitForStackDeployment(reader, stackId, opts, deps) {
                     ? `последний Status=${state.status}`
                     : `последняя ошибка опроса: ${lastPollError}`;
                 throw new Error(`выкат стека ${name} не завершился за ${timeoutMinutes} мин (${last}). ` +
-                    'Portainer продолжает выкат в фоне и сам прервёт его через 15 мин: ' +
-                    'проверьте стек в интерфейсе Portainer. ' +
+                    'Portainer продолжает выкат в фоне: проверьте стек в его интерфейсе. ' +
+                    'Если Status=3 не меняется и дальше, выкат завис: Portainer нужно перезапустить. ' +
                     'Срок ожидания задаёт параметр wait-timeout-minutes');
             }
             yield deps.sleep(Math.min(intervalMs, left));
