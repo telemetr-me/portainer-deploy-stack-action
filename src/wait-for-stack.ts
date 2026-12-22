@@ -119,6 +119,21 @@ export async function waitForStackDeployment(
     if (state) {
       switch (state.status) {
         case STACK_STATUS.active:
+          // Раз в минуту Portainer 2.45 переводит стек с ошибкой обратно в 1,
+          // если его сервисы работают, а работать могут и старые: выкат упал,
+          // не дойдя до них. Между двумя опросами мы такую ошибку не увидим,
+          // но в истории выката она остаётся.
+          if (state.hasError) {
+            throw new Error(
+              `выкат стека ${name} закончился ошибкой, хотя сейчас стек работает ` +
+                `(Status=1; возможно, на прежних сервисах): ${
+                  state.errorMessage
+                    ? truncate(state.errorMessage)
+                    : 'текста ошибки в ответе нет, смотрите журнал Portainer'
+                }`
+            )
+          }
+
           deps.info(
             `стек ${name} выкачен (Status=1, ожидание ${Math.round(
               (deps.now() - startedAt) / 1000

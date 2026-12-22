@@ -34,6 +34,9 @@ export interface StackState {
   status: number
   // Текст ошибки из последней записи DeploymentStatus (есть с Portainer 2.41+).
   errorMessage?: string
+  // В истории текущего выката есть ошибка (Status 4), даже если сейчас Status
+  // уже другой. Историю Portainer начинает заново с каждым выкатом.
+  hasError?: boolean
 }
 
 export interface InputStack {
@@ -271,7 +274,9 @@ export class PortainerClient {
       }
     }
 
-    return {id, status: data.Status, errorMessage}
+    const hasError = history.some(item => item.Status === STACK_STATUS.error)
+
+    return {id, status: data.Status, errorMessage, hasError}
   }
 
   async createStack(input: InputStack): Promise<Stack> {
