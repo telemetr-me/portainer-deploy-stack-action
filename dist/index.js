@@ -577,8 +577,8 @@ function waitForStackDeployment(reader, stackId, opts, deps) {
                     ? `последний Status=${state.status}`
                     : `последняя ошибка опроса: ${lastPollError}`;
                 throw new Error(`выкат стека ${name} не завершился за ${timeoutMinutes} мин (${last}). ` +
-                    'Portainer продолжает выкат в фоне и сам прервёт его через 15 мин: ' +
-                    'проверьте стек в интерфейсе Portainer. ' +
+                    'Portainer продолжает выкат в фоне: проверьте стек в его интерфейсе. ' +
+                    'Если Status=3 не меняется и дальше, выкат завис: Portainer нужно перезапустить. ' +
                     'Срок ожидания задаёт параметр wait-timeout-minutes');
             }
             yield deps.sleep(Math.min(intervalMs, left));
