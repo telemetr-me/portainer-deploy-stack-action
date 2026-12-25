@@ -120,6 +120,14 @@ const config = __importStar(__nccwpck_require__(6472));
 const portainer_1 = __nccwpck_require__(5366);
 const wait_for_stack_1 = __nccwpck_require__(4648);
 const wait_1 = __nccwpck_require__(6339);
+// Запрос, который так и не завершился (например, прокси молча закрыл соединение),
+// не держит процесс: Node вышел бы с кодом 0, и шаг выглядел бы успешным.
+let finished = false;
+process.on('exit', () => {
+    if (!finished) {
+        core.setFailed('действие оборвалось: Portainer так и не ответил');
+    }
+});
 function run() {
     return __awaiter(this, void 0, void 0, function* () {
         try {
@@ -213,6 +221,7 @@ function run() {
         catch (error) {
             core.setFailed(error.message);
         }
+        finished = true;
     });
 }
 run();
@@ -264,7 +273,19 @@ class PortainerClient {
         }
         this.client = axios_1.default.create({
             baseURL: url.toString(),
-            timeout: 120000
+            timeout: 120000,
+            // Адрес Portainer могут задать через http://, а сервер переведёт на https.
+            // axios с 1.22 при смене протокола снимает токен, и выкат получал бы 401.
+            // Возвращаем его, только когда имя сервера то же и новый адрес — https.
+            beforeRedirect: (options, _response, request) => {
+                const from = new URL(request.url);
+                if (this.token &&
+                    from.protocol === 'http:' &&
+                    options.protocol === 'https:' &&
+                    options.hostname === from.hostname) {
+                    options.headers['Authorization'] = `Bearer ${this.token}`;
+                }
+            }
         });
         this.client.interceptors.request.use((config) => {
             if (this.token) {

@@ -89,7 +89,21 @@ export class PortainerClient {
 
     this.client = axios.create({
       baseURL: url.toString(),
-      timeout: 120000
+      timeout: 120000,
+      // Адрес Portainer могут задать через http://, а сервер переведёт на https.
+      // axios с 1.22 при смене протокола снимает токен, и выкат получал бы 401.
+      // Возвращаем его, только когда имя сервера то же и новый адрес — https.
+      beforeRedirect: (options, _response, request) => {
+        const from = new URL(request.url)
+        if (
+          this.token &&
+          from.protocol === 'http:' &&
+          options.protocol === 'https:' &&
+          options.hostname === from.hostname
+        ) {
+          options.headers['Authorization'] = `Bearer ${this.token}`
+        }
+      }
     })
 
     this.client.interceptors.request.use(

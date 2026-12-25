@@ -4,6 +4,15 @@ import {PortainerClient} from './portainer'
 import {waitForStackDeployment} from './wait-for-stack'
 import {wait} from './wait'
 
+// Запрос, который так и не завершился (например, прокси молча закрыл соединение),
+// не держит процесс: Node вышел бы с кодом 0, и шаг выглядел бы успешным.
+let finished = false
+process.on('exit', () => {
+  if (!finished) {
+    core.setFailed('действие оборвалось: Portainer так и не ответил')
+  }
+})
+
 async function run(): Promise<void> {
   try {
     const cfg = config.parse()
@@ -125,6 +134,7 @@ async function run(): Promise<void> {
   } catch (error) {
     core.setFailed(error.message)
   }
+  finished = true
 }
 
 run()
